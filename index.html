@@ -81,6 +81,47 @@
     .dropzone { border: 2px dashed #c69c46; background: #fefcf6; border-radius: 12px; padding: 24px; text-align: center; cursor: pointer; display: block; transition: 0.15s; }
     .dropzone:hover { background: #fef7e6; border-color: var(--ecupl); }
     .hidden { display: none; }
+
+    /* Multi-device responsive layout & balanced card alignment */
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: stretch; }
+    .grid-equal { display: grid; grid-template-columns: 1.2fr 1fr; gap: 20px; align-items: stretch; }
+    .grid-practice { display: grid; grid-template-columns: 340px 1fr; gap: 20px; align-items: start; }
+    .sidebar { padding: 0; overflow: hidden; display: flex; flex-direction: column; max-height: calc(100vh - 160px); position: sticky; top: 132px; }
+    .nav-tabs { -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+    .nav-tabs::-webkit-scrollbar { display: none; }
+
+    /* iPad Portrait & Tablets (<= 1024px) */
+    @media (max-width: 1024px) {
+      .grid-practice, .grid-2, .grid-equal { grid-template-columns: 1fr !important; }
+      .sidebar { position: static; max-height: 360px; }
+      .grid-3 { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+    }
+
+    /* iPhone Portrait (<= 640px) */
+    @media (max-width: 640px) {
+      .container { padding: 0 12px; }
+      .campus-ribbon { padding: 0 12px; margin-top: 10px; }
+      .header-top { padding: 10px 0 8px; gap: 8px; }
+      .brand h1 { font-size: 15px; }
+      .brand p { font-size: 11px; }
+      #ecupl-emblem { width: 38px !important; height: 38px !important; }
+      .stat-pill { padding: 3px 8px; font-size: 11px; }
+      .nav-tab { padding: 8px 11px; font-size: 12px; }
+      .card { padding: 14px; border-radius: 14px !important; }
+      .sidebar { max-height: 300px; }
+      .diag-grid { grid-template-columns: repeat(2, 1fr); }
+      .input, select, textarea { font-size: 16px; } /* Prevent iOS auto-zoom */
+      .mingzhu-watermark { width: 200px; opacity: 0.1; }
+    }
+
+    /* iPhone / Mobile Landscape (short viewport height) */
+    @media (max-height: 520px) and (orientation: landscape) {
+      header { position: static; }
+      .sidebar { position: static; max-height: 260px; }
+      .campus-ribbon { display: none; }
+      .brand p { display: none; }
+    }
+
     /* Concentric radius & refined hierarchy */
     .card { border-radius: 16px !important; }
     .stem-box, .frame-box { border-radius: 10px !important; background: #faf7f2; }
@@ -246,7 +287,14 @@
       fwDrillResult: null,
       uploadName: "未选择文件",
       uploadText: "",
-      extractedResult: null
+      extractedResult: null,
+      examDate: loadStore("hz801_exam_date_v2", "2026-12-20"),
+      sprintDone: loadStore("hz801_sprint_done_v2", {}),
+      mockExam: null,
+      darkTheme: loadStore("hz801_dark_v2", false),
+      showCorpusDrawer: false,
+      mockConfirming: false,
+      selectedDimRemedy: ""
     };
     state.activeQId = state.questions[0] ? state.questions[0].id : "";
 
@@ -1179,7 +1227,7 @@
       main.innerHTML = `
         <div style="display:flex;flex-direction:column;gap:18px;">
           <!-- Interactive Progressive MindMap + 4-Step Guided Coach -->
-          <div class="grid-2" style="grid-template-columns:1.35fr 1fr;align-items:start;">
+          <div class="grid-2" class="grid-equal">
             <div class="card">
               <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
                 <div>
@@ -1355,7 +1403,7 @@
       const list = state.newsList.filter(n => state.subjectFilter === "全部" || n.subject === state.subjectFilter);
       const selectedItems = list.filter(n => state.selectedNewsIds[n.id]);
       main.innerHTML = `
-        <div class="grid-2" style="grid-template-columns:1.35fr 1fr;align-items:start;">
+        <div class="grid-2" class="grid-equal">
           <div class="card">
             <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;">
               <div>
@@ -1613,7 +1661,7 @@
     function renderIterate(main) {
       const subOpts = SUBJECTS.filter(s => s !== "全部").map(s => `<option value="${s}">${s}</option>`).join("");
       main.innerHTML = `
-        <div class="grid-2" style="grid-template-columns:1fr 1.35fr;">
+        <div class="grid-2" class="grid-equal">
           <div style="display:flex;flex-direction:column;gap:16px;">
             <div class="card" style="display:flex;flex-direction:column;gap:10px;">
               <div style="padding:12px 14px;border-radius:10px;background:#fefcf6;border:1px solid #f3dfb0;font-size:12px;color:#78350f;margin-bottom:4px;">
