@@ -209,12 +209,71 @@ body.dark-theme {
       font-size: 11.5px; font-weight: 500; display: inline-flex; flex-direction: column;
       align-items: center; justify-content: center; gap: 2px; cursor: pointer; white-space: nowrap;
     }
-    .pd-tab-item.active { background: var(--pd-well); color: var(--pd-ink); font-weight: 600; }
+
+    /* Item 1: Shared Tab Capsule Indicator */
+    .pd-tab-dock { position: fixed; }
+    .pd-tab-pill {
+      position: absolute; top: 6px; left: 0; height: 50px;
+      border-radius: var(--pd-r-pill); background: var(--pd-well);
+      pointer-events: none; z-index: 0; will-change: transform, width;
+    }
+    .pd-tab-item { position: relative; z-index: 1; background: transparent !important; }
+    .pd-tab-item.active { background: transparent !important; color: var(--pd-ink); font-weight: 600; }
+
     .pd-tab-ico { font-size: 15px; line-height: 1; }
     .toast { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 99; background: var(--pd-ink); color: var(--pd-surface); padding: 10px 18px; border-radius: var(--pd-r-pill); font-size: 13px; box-shadow: var(--pd-shadow-tab); display: none; }
     .toast.show { display: block; }
+
+    /* Items 3-9 Continuity Motion Helpers */
+    .toast {
+      display: block !important; opacity: 0; pointer-events: none;
+      transform: translate(-50%, -18px);
+      transition: transform 0.35s var(--pd-ease), opacity 0.28s ease;
+    }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    ::view-transition-old(pd-shared-card), ::view-transition-new(pd-shared-card) {
+      animation-timing-function: cubic-bezier(.32, .72, 0, 1);
+      animation-duration: 460ms;
+    }
+
     .campus-ribbon, .mingzhu-watermark { display: none; }
     .hidden { display: none; }
+
+    /* Motion & Accessibility Baseline (Item 10) */
+    :root {
+      --pd-ease: cubic-bezier(.32, .72, 0, 1);
+      --pd-dur-tab: 420ms;
+      --pd-dur-deck: 460ms;
+      --pd-dur-panel: 380ms;
+    }
+    @media (min-width: 961px) {
+      :root {
+        --pd-dur-tab: 280ms;
+        --pd-dur-deck: 310ms;
+        --pd-dur-panel: 250ms;
+      }
+    }
+    #pd-hero-title:focus { outline: none; }
+    .pd-circle-btn:focus-visible, .pd-pill:focus-visible, .btn:focus-visible, .pd-tab-item:focus-visible, .chip:focus-visible {
+      outline: 2px solid var(--pd-ink); outline-offset: 2px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-property: opacity !important;
+        transition-duration: 150ms !important;
+        transition-timing-function: ease !important;
+        scroll-behavior: auto !important;
+      }
+      .pd-circle-btn:active, .btn:active, .pd-pill:active, .dim-pill:hover {
+        transform: none !important;
+      }
+      ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {
+        animation-duration: 150ms !important;
+      }
+    }
+
     @media (max-width: 960px) {
       .grid-practice, .grid-2, .grid-equal, .sprint-strip { grid-template-columns: 1fr; }
       .sidebar { position: static; max-height: 260px; }
@@ -233,7 +292,7 @@ body.dark-theme {
     <button class="pd-circle-btn" id="btn-smart-rec" title="乱序抽题">🔀</button>
   </header>
   <section class="pd-hero">
-    <h1 class="pd-display" id="pd-hero-title">Today's 801 Deck</h1>
+    <h1 class="pd-display" id="pd-hero-title" tabindex="-1">Today's 801 Deck</h1>
     <div class="pd-bubble" id="pd-hero-bubble"></div>
   </section>
   <main class="pd-shell" id="app-main"></main>
@@ -312,6 +371,105 @@ body.dark-theme {
 
     function formatTime(s) {
       return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+    }
+
+
+
+    function flipElements(container, selector, keyAttr, durMs, easing) {
+      if (!container || prefersReducedMotion()) return () => {};
+      const oldMap = new Map();
+      Array.from(container.querySelectorAll(selector)).slice(0, 35).forEach(el => {
+        const k = el.getAttribute(keyAttr);
+        if (k) oldMap.set(k, el.getBoundingClientRect());
+      });
+      return () => {
+        const newEls = Array.from(container.querySelectorAll(selector)).slice(0, 35);
+        let staggerIdx = 0;
+        newEls.forEach(el => {
+          if (typeof el.animate !== "function") return;
+          const k = el.getAttribute(keyAttr);
+          const oldR = k ? oldMap.get(k) : null;
+          const newR = el.getBoundingClientRect();
+          if (oldR) {
+            const dx = oldR.left - newR.left;
+            const dy = oldR.top - newR.top;
+            if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+              el.animate([
+                { transform: `translate(${dx}px, ${dy}px)` },
+                { transform: "translate(0px, 0px)" }
+              ], { duration: durMs, easing: easing || "ease-in-out" });
+            }
+          } else {
+            const delay = Math.min(200, staggerIdx * 25);
+            staggerIdx += 1;
+            el.animate([
+              { opacity: 0, transform: "translateY(6px)" },
+              { opacity: 1, transform: "translateY(0px)" }
+            ], { duration: Math.round(durMs * 0.8), delay, easing: "cubic-bezier(.32, .72, 0, 1)", fill: "backwards" });
+          }
+        });
+      };
+    }
+
+    function staggerReveal(elements, durMs) {
+      if (!elements || !elements.length) return;
+      const reduced = prefersReducedMotion();
+      Array.from(elements).slice(0, 12).forEach((el, idx) => {
+        if (typeof el.animate !== "function") return;
+        if (reduced) {
+          el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease" });
+        } else {
+          el.animate([
+            { opacity: 0, transform: "translateY(6px)" },
+            { opacity: 1, transform: "translateY(0px)" }
+          ], { duration: durMs || 260, delay: idx * 25, easing: "cubic-bezier(.32, .72, 0, 1)", fill: "backwards" });
+        }
+      });
+    }
+
+    function crossPageJumpToQuestion(qId, subj, kpId, sourceEl) {
+      const go = () => {
+        state.selectedKpFilter = kpId || null;
+        if (subj) state.subjectFilter = subj;
+        if (qId) selectQuestion(qId);
+        else { state.activeTab = "practice"; render(); }
+        moveFocusSafely(document.getElementById("pd-hero-title"));
+      };
+      if (typeof document !== "undefined" && typeof document.startViewTransition === "function" && !prefersReducedMotion()) {
+        if (sourceEl && sourceEl.style) sourceEl.style.viewTransitionName = "pd-shared-card";
+        try {
+          const vt = document.startViewTransition(() => {
+            if (sourceEl && sourceEl.style) sourceEl.style.viewTransitionName = "";
+            go();
+            const top = document.getElementById("pd-top-card");
+            if (top && top.style) top.style.viewTransitionName = "pd-shared-card";
+          });
+          vt.finished.finally(() => {
+            const top = document.getElementById("pd-top-card");
+            if (top && top.style) top.style.viewTransitionName = "";
+          });
+          return;
+        } catch {}
+      }
+      go();
+    }
+
+    let lastTriggerElId = null;
+    function prefersReducedMotion() {
+      try {
+        return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+      } catch { return false; }
+    }
+    function getAnimDuration(mobileMs, isKeyboard) {
+      if (prefersReducedMotion()) return 150;
+      const isDesktop = typeof window !== "undefined" && window.innerWidth > 960;
+      let d = isDesktop ? Math.round(mobileMs * (2 / 3)) : mobileMs;
+      if (isKeyboard) d = Math.round(d * 0.75);
+      return d;
+    }
+    function moveFocusSafely(el) {
+      if (!el || typeof el.focus !== "function") return;
+      try { el.focus({ preventScroll: true }); } catch { try { el.focus(); } catch {} }
     }
 
     function notify(msg) {
@@ -524,6 +682,73 @@ body.dark-theme {
       URL.revokeObjectURL(url);
     }
 
+
+    let activePillAnim = null;
+    let activeMainAnim = null;
+    function positionTabPillImmediate() {
+      const nav = document.getElementById("nav-tabs");
+      const pill = document.getElementById("pd-tab-pill");
+      if (!nav || !pill) return;
+      const activeBtn = Array.from(nav.querySelectorAll(".pd-tab-item")).find(b => b.dataset.tab === state.activeTab);
+      if (!activeBtn) return;
+      pill.style.width = activeBtn.offsetWidth + "px";
+      pill.style.transform = "translateX(" + activeBtn.offsetLeft + "px)";
+    }
+    function switchTabWithMotion(prevIdx, nextIdx, nextTab, isKeyboard) {
+      const nav = document.getElementById("nav-tabs");
+      const pill = document.getElementById("pd-tab-pill");
+      const btns = nav ? Array.from(nav.querySelectorAll(".pd-tab-item")) : [];
+      const fromBtn = btns[prevIdx];
+      const toBtn = btns[nextIdx];
+      const fromX = fromBtn ? fromBtn.offsetLeft : 0;
+      const fromW = fromBtn ? fromBtn.offsetWidth : 60;
+
+      state.activeTab = nextTab;
+      render();
+      moveFocusSafely(document.getElementById("pd-hero-title"));
+
+      const dur = getAnimDuration(420, isKeyboard);
+      const reduced = prefersReducedMotion();
+      if (pill && toBtn && typeof pill.animate === "function") {
+        if (activePillAnim) { try { activePillAnim.cancel(); } catch {} }
+        const toX = toBtn.offsetLeft;
+        const toW = toBtn.offsetWidth;
+        if (typeof toBtn.scrollIntoView === "function") {
+          try { toBtn.scrollIntoView({ behavior: reduced ? "auto" : "smooth", inline: "nearest", block: "nearest" }); } catch {}
+        }
+        if (!reduced) {
+          const dx = toX - fromX;
+          const midX = fromX + dx * 0.45;
+          const stretchW = Math.min(Math.abs(dx) * 0.35 + Math.max(fromW, toW), fromW + toW + 36);
+          activePillAnim = pill.animate([
+            { transform: `translateX(${fromX}px) scaleY(1)`, width: fromW + "px" },
+            { transform: `translateX(${midX}px) scaleY(0.85)`, width: stretchW + "px", offset: 0.45 },
+            { transform: `translateX(${toX}px) scaleY(1)`, width: toW + "px" }
+          ], { duration: dur, easing: "cubic-bezier(.32, .72, 0, 1)", fill: "forwards" });
+          activePillAnim.onfinish = () => { positionTabPillImmediate(); activePillAnim = null; };
+        } else {
+          positionTabPillImmediate();
+        }
+      }
+
+      const mainEl = document.getElementById("app-main");
+      if (mainEl && typeof mainEl.animate === "function") {
+        if (activeMainAnim) { try { activeMainAnim.cancel(); } catch {} }
+        if (reduced) {
+          activeMainAnim = mainEl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease" });
+        } else {
+          const dir = nextIdx >= prevIdx ? 1 : -1;
+          activeMainAnim = mainEl.animate([
+            { transform: `translateX(${dir * 26}px)`, opacity: 0.2 },
+            { transform: "translateX(0px)", opacity: 1 }
+          ], { duration: dur, easing: "cubic-bezier(.32, .72, 0, 1)" });
+        }
+      }
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("resize", positionTabPillImmediate);
+    }
+
     function renderHeader() {
       const weakCount = Object.values(state.reviewQueue).filter(Boolean).length;
       const practiced = Object.keys(state.attempts).length;
@@ -565,7 +790,18 @@ body.dark-theme {
         heroTitle.textContent = titles[state.activeTab] || "Today's 801 Deck";
       }
       if (heroBubble) {
-        heroBubble.innerHTML = "今日已完成 <b>" + todayCorr + "</b> 次有效纠错（累计 " + (state.correctionsLog.total || 0) + "）· 已练 " + practiced + "/" + state.questions.length + " 题 · 待复练 " + weakCount + " 题。<div class='pd-bubble-meta'>华政 801 闭卷训练：先写骨架再解锁答案，每错必改。</div>";
+        const nextBubble = "今日已完成 <b>" + todayCorr + "</b> 次有效纠错（累计 " + (state.correctionsLog.total || 0) + "）· 已练 " + practiced + "/" + state.questions.length + " 题 · 待复练 " + weakCount + " 题。<div class='pd-bubble-meta'>华政 801 闭卷训练：先写骨架再解锁答案，每错必改。</div>";
+        if (heroBubble.innerHTML !== nextBubble) {
+          heroBubble.innerHTML = nextBubble;
+          if (typeof heroBubble.animate === "function") {
+            heroBubble.animate(
+              prefersReducedMotion()
+                ? [{ opacity: 0.4 }, { opacity: 1 }]
+                : [{ opacity: 0.45, transform: "translateY(4px)" }, { opacity: 1, transform: "translateY(0)" }],
+              { duration: getAnimDuration(260, false), easing: "cubic-bezier(.32, .72, 0, 1)" }
+            );
+          }
+        }
       }
       const tabs = [
         { id: "practice", ico: "🃏", label: "牌堆实战" },
@@ -578,11 +814,132 @@ body.dark-theme {
         { id: "iterate", ico: "⚙️", label: "导出迭代" }
       ];
       const nav = document.getElementById("nav-tabs");
-      nav.innerHTML = tabs.map(t => `<button class="pd-tab-item ${state.activeTab === t.id ? "active" : ""}" data-tab="${t.id}"><span class="pd-tab-ico">${t.ico}</span><span>${t.label}</span></button>`).join("");
+      if (!nav.dataset.inited) {
+        nav.dataset.inited = "1";
+        nav.innerHTML = `<div class="pd-tab-pill" id="pd-tab-pill"></div>` + tabs.map(t =>
+          `<button class="pd-tab-item" data-tab="${t.id}"><span class="pd-tab-ico">${t.ico}</span><span>${t.label}</span></button>`
+        ).join("");
+        nav.querySelectorAll(".pd-tab-item").forEach((btn, idx) => {
+          btn.onclick = (e) => {
+            const prevTab = state.activeTab;
+            const nextTab = btn.dataset.tab;
+            if (prevTab === nextTab) return;
+            const prevIdx = tabs.findIndex(x => x.id === prevTab);
+            const isKb = !!(e && e.detail === 0);
+            switchTabWithMotion(prevIdx, idx, nextTab, isKb);
+          };
+        });
+      }
       nav.querySelectorAll(".pd-tab-item").forEach(btn => {
-        btn.onclick = () => { state.activeTab = btn.dataset.tab; render(); };
+        btn.classList.toggle("active", btn.dataset.tab === state.activeTab);
       });
+      positionTabPillImmediate();
     }
+
+    let activeDeckAnim = null;
+    function animateDeckAdvance(nextQId, dir) {
+      if (!nextQId) return;
+      const topCard = document.getElementById("pd-top-card");
+      const ghost1 = document.getElementById("pd-ghost-1");
+      const dur = getAnimDuration(460, false);
+      const reduced = prefersReducedMotion();
+
+      if (activeDeckAnim) { try { activeDeckAnim.cancel(); } catch {} activeDeckAnim = null; }
+
+      const finishAdvance = () => {
+        selectQuestion(nextQId);
+        const newTop = document.getElementById("pd-top-card");
+        if (newTop && typeof newTop.animate === "function") {
+          if (reduced) {
+            activeDeckAnim = newTop.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease" });
+          } else {
+            activeDeckAnim = newTop.animate([
+              { transform: "translateY(9px) scale(0.96)", opacity: 0 },
+              { transform: "translateY(3px) scale(0.99)", opacity: 0, offset: 0.45 },
+              { transform: "translateY(0px) scale(1)", opacity: 1 }
+            ], { duration: dur, easing: "cubic-bezier(.32, .72, 0, 1)" });
+          }
+        }
+      };
+
+      if (!topCard || typeof topCard.animate !== "function" || reduced) {
+        finishAdvance();
+        return;
+      }
+
+      const d = dir || 1;
+      if (ghost1 && typeof ghost1.animate === "function") {
+        ghost1.animate([
+          { transform: "translateY(0) scaleX(1)" },
+          { transform: "translateY(-9px) scaleX(1.04)" }
+        ], { duration: Math.round(dur * 0.55), easing: "cubic-bezier(.32, .72, 0, 1)" });
+      }
+      activeDeckAnim = topCard.animate([
+        { transform: "translateX(0px) scale(1)", opacity: 1 },
+        { transform: `translateX(${d * -64}px) scale(0.94)`, opacity: 0, offset: 0.32 },
+        { transform: `translateX(${d * -140}px) scale(0.88)`, opacity: 0 }
+      ], { duration: Math.round(dur * 0.55), easing: "cubic-bezier(.32, .72, 0, 1)" });
+      activeDeckAnim.onfinish = () => { activeDeckAnim = null; finishAdvance(); };
+    }
+
+    function attachDeckGesture(filtered, activeQ) {
+      const topCard = document.getElementById("pd-top-card");
+      if (!topCard || !filtered || filtered.length <= 1) return;
+      let startX = 0, startY = 0, dx = 0, dragging = false, lockedAxis = null, startTime = 0;
+
+      topCard.onpointerdown = (e) => {
+        if (e.button && e.button !== 0) return;
+        const tag = (e.target && e.target.tagName) || "";
+        if (["BUTTON", "INPUT", "TEXTAREA", "SELECT", "A"].includes(tag)) return;
+        startX = e.clientX; startY = e.clientY; dx = 0; dragging = true; lockedAxis = null; startTime = Date.now();
+        if (activeDeckAnim) { try { activeDeckAnim.cancel(); } catch {} activeDeckAnim = null; }
+      };
+
+      topCard.onpointermove = (e) => {
+        if (!dragging) return;
+        const curDx = e.clientX - startX;
+        const curDy = e.clientY - startY;
+        if (!lockedAxis) {
+          if (Math.abs(curDx) > 8 || Math.abs(curDy) > 8) {
+            lockedAxis = Math.abs(curDx) > Math.abs(curDy) ? "x" : "y";
+          }
+        }
+        if (lockedAxis !== "x") return;
+        dx = curDx;
+        if (!prefersReducedMotion()) {
+          const progress = Math.min(1, Math.abs(dx) / 220);
+          const scale = 1 - progress * 0.18; // shrinks toward 0.82
+          topCard.style.transform = `translateX(${dx}px) scale(${scale.toFixed(3)})`;
+          topCard.style.opacity = String(Math.max(0.45, 1 - progress * 0.45));
+        }
+      };
+
+      const endDrag = () => {
+        if (!dragging) return;
+        dragging = false;
+        if (lockedAxis !== "x") { dx = 0; return; }
+        const dt = Math.max(1, Date.now() - startTime);
+        const velocity = Math.abs(dx) / dt;
+        if (Math.abs(dx) > 72 || (Math.abs(dx) > 36 && velocity > 0.45)) {
+          const curIdx = filtered.findIndex(x => x.id === activeQ.id);
+          const step = dx < 0 ? 1 : -1;
+          const nextQ = filtered[(curIdx + step + filtered.length) % filtered.length];
+          if (nextQ) { animateDeckAdvance(nextQ.id, dx < 0 ? 1 : -1); return; }
+        }
+        if (typeof topCard.animate === "function" && !prefersReducedMotion()) {
+          topCard.animate([
+            { transform: topCard.style.transform || "translateX(0) scale(1)", opacity: Number(topCard.style.opacity || 1) },
+            { transform: "translateX(0px) scale(1)", opacity: 1 }
+          ], { duration: getAnimDuration(320, false), easing: "cubic-bezier(.32, .72, 0, 1)" });
+        }
+        topCard.style.transform = "";
+        topCard.style.opacity = "";
+      };
+
+      topCard.onpointerup = endDrag;
+      topCard.onpointercancel = endDrag;
+    }
+
     function selectQuestion(id) {
       state.activeQId = id;
       state.quickFrameDraft = "";
@@ -672,10 +1029,10 @@ body.dark-theme {
 
           <div style="display:flex;flex-direction:column;gap:16px;">
             ${activeQ ? `
-              <div class="pd-deck-wrap">
-                <div class="pd-deck-ghost-2"></div>
-                <div class="pd-deck-ghost-1"></div>
-                <div class="card pd-card">
+              <div class="pd-deck-wrap" id="pd-deck-wrap">
+                ${filtered.length > 2 ? `<div class="pd-deck-ghost-2" id="pd-ghost-2"></div>` : ""}
+                ${filtered.length > 1 ? `<div class="pd-deck-ghost-1" id="pd-ghost-1"></div>` : ""}
+                <div class="card pd-card" id="pd-top-card" style="touch-action:pan-y;">
                   <div class="pd-card-row1" style="margin-bottom:8px;">
                     <div class="pd-source-wrap">
                       <span class="pd-chip-sq chip-butter">${activeQ.subject.slice(0,1)}</span>
@@ -733,8 +1090,8 @@ body.dark-theme {
                   </div>
                   <textarea id="quick-frame-input" rows="3" placeholder="见题先列骨架：一、概念定位… 二、核心要件/原则… 三、本案涵摄… 四、综上所述…">${esc(state.quickFrameDraft)}</textarea>
                 </div>
-                ${state.showCorpusDrawer ? `
-                  <div class="corpus-drawer">
+                <div id="corpus-drawer-host">${state.showCorpusDrawer ? `
+                  <div class="corpus-drawer" id="corpus-drawer-panel">
                     <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;color:#6b1222;">
                       <span>✒️ 本科（${activeQ.subject}）高分“综上所述”收束语料（点击直接插入文末）</span>
                       <button class="btn-ghost" id="btn-close-drawer">关闭 ×</button>
@@ -746,7 +1103,7 @@ body.dark-theme {
                       </div>
                     `).join("")}
                   </div>
-                ` : ""}
+                ` : ""}</div>
                 <textarea id="draft-input" rows="8" style="margin-top:8px;" placeholder="建议按“首句定义 → 分层标题句（一、二、三）→ 结合本案/材料涵摄 → 综上所述辩证收束”作答（Ctrl/Cmd + Enter 快捷提交）...">${esc(state.userDraft)}</textarea>
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;flex-wrap:wrap;gap:8px;">
                   <span style="font-size:12px;color:var(--muted);">Ctrl/Cmd + Enter 提交 · 骨架50% / 层次20% / 表达20% / 延伸10%</span>
@@ -758,7 +1115,7 @@ body.dark-theme {
               </div>
 
               ${state.lastDiagnosis ? `
-                <div class="card" style="border:2px solid #c7d2fe;">
+                <div class="card" id="diag-result-card" style="border:2px solid #c7d2fe;">
                   <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #f1f5f9;padding-bottom:10px;">
                     <div>
                       <h3 style="margin:0;font-size:15px;">⚖️ 严苛裁判诊断报告（计入有效纠错）</h3>
@@ -825,7 +1182,7 @@ body.dark-theme {
                   ${activeQ.comment ? `<div style="margin-top:10px;padding:10px;border-radius:8px;background:#eef2ff;border:1px solid #c7d2fe;font-size:12px;color:#312e81;"><b>【考点评析】</b>${esc(activeQ.comment)}</div>` : ""}
                 </div>
               ` : (!state.attempts[activeQ.id] ? `
-                <div class="lock-banner">
+                <div class="lock-banner" id="lock-banner-box">
                   <b>🔒 拒绝“再认幻觉”——先做后看（Try Before You Study）</b><br/>
                   直接看答案只会让大脑产生“我懂了”的假象。请先在上方硬写出 30 秒骨架与作答（哪怕觉得写得很烂），提交获得真实纠错后，此处将自动解锁标准答案。
                 </div>
@@ -835,32 +1192,119 @@ body.dark-theme {
         </div>
       `;
 
-      document.getElementById("q-search").oninput = e => { state.searchQuery = e.target.value; renderPractice(main); };
+      const refreshQListOnly = () => {
+        const ql = document.getElementById("q-list");
+        if (!ql) { renderPractice(main); return; }
+        const playFlip = flipElements(ql, ".q-item", "data-qid", getAnimDuration(320, false), "ease-in-out");
+        const nextFiltered = state.questions.filter(q => {
+          if (state.subjectFilter !== "全部" && q.subject !== state.subjectFilter) return false;
+          if (state.yearFilter === "2027新纲" && q.year !== 2027) return false;
+          if (state.yearFilter === "2023-2026" && (q.year < 2023 || q.year > 2026)) return false;
+          if (state.yearFilter === "2016-2022" && (q.year < 2016 || q.year > 2022)) return false;
+          if (state.selectedKpFilter && !(q.kpIds || []).includes(state.selectedKpFilter)) return false;
+          if (state.onlyWeakFilter && !state.reviewQueue[q.id]) return false;
+          if (state.searchQuery.trim()) {
+            const s = state.searchQuery.trim().toLowerCase();
+            if (!(q.title + q.stem + q.subject).toLowerCase().includes(s)) return false;
+          }
+          return true;
+        });
+        ql.innerHTML = nextFiltered.map(q => {
+          const att = state.attempts[q.id];
+          const isWeak = !!state.reviewQueue[q.id];
+          return `
+            <button class="q-item ${activeQ && activeQ.id === q.id ? "active" : ""}" data-qid="${q.id}">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                <span class="badge s-${q.subject}">${q.subject}</span>
+                <span style="font-size:11px;color:#64748b;">
+                  ${q.year} · ${q.type}(${q.score}分)
+                  ${isWeak ? `<span class="badge" style="background:#ffe4e6;color:#be123c;margin-left:4px;">待矫正</span>` : (att ? `<span class="badge" style="background:#d1fae5;color:#047857;margin-left:4px;">${att.total}分</span>` : "")}
+                </span>
+              </div>
+              <div style="font-size:13px;font-weight:600;color:#1e293b;">${esc(q.title)}</div>
+            </button>
+          `;
+        }).join("") || `<div style="padding:24px;text-align:center;color:#94a3b8;font-size:13px;">暂无匹配题目</div>`;
+        ql.querySelectorAll(".q-item").forEach(btn => {
+          btn.onclick = () => animateDeckAdvance(btn.dataset.qid, 1);
+        });
+        playFlip();
+      };
+      document.getElementById("q-search").oninput = e => { state.searchQuery = e.target.value; refreshQListOnly(); };
       document.getElementById("subj-chips").querySelectorAll(".chip").forEach(c => {
-        c.onclick = () => { state.subjectFilter = c.dataset.subj; renderPractice(main); };
+        c.onclick = () => {
+          state.subjectFilter = c.dataset.subj;
+          document.getElementById("subj-chips").querySelectorAll(".chip").forEach(x => x.classList.toggle("active", x.dataset.subj === state.subjectFilter));
+          refreshQListOnly();
+        };
       });
       document.getElementById("year-chips").querySelectorAll(".chip").forEach(c => {
-        c.onclick = () => { state.yearFilter = c.dataset.yr; renderPractice(main); };
+        c.onclick = () => {
+          state.yearFilter = c.dataset.yr;
+          document.getElementById("year-chips").querySelectorAll(".chip").forEach(x => x.classList.toggle("active", x.dataset.yr === state.yearFilter));
+          refreshQListOnly();
+        };
       });
-      document.getElementById("chk-weak").onchange = e => { state.onlyWeakFilter = e.target.checked; renderPractice(main); };
+      document.getElementById("chk-weak").onchange = e => { state.onlyWeakFilter = e.target.checked; refreshQListOnly(); };
       const clr = document.getElementById("btn-clear-kp");
       if (clr) clr.onclick = () => { state.selectedKpFilter = null; renderPractice(main); };
       document.getElementById("q-list").querySelectorAll(".q-item").forEach(btn => {
-        btn.onclick = () => selectQuestion(btn.dataset.qid);
+        btn.onclick = () => animateDeckAdvance(btn.dataset.qid, 1);
       });
       if (activeQ) {
         document.getElementById("btn-toggle-timer").onclick = () => { state.timerRunning = !state.timerRunning; syncTimer(); renderPractice(main); };
-        document.getElementById("btn-go-corpus").onclick = () => { state.showCorpusDrawer = !state.showCorpusDrawer; renderPractice(main); };
-        const cdClose = document.getElementById("btn-close-drawer");
-        if (cdClose) cdClose.onclick = () => { state.showCorpusDrawer = false; renderPractice(main); };
-        main.querySelectorAll(".corpus-drawer-item").forEach(it => {
-          it.onclick = () => {
-            state.userDraft = state.userDraft ? state.userDraft + "\n\n" + it.dataset.ctext : it.dataset.ctext;
+        const bindDrawerItems = () => {
+          const cdClose = document.getElementById("btn-close-drawer");
+          if (cdClose) cdClose.onclick = () => {
             state.showCorpusDrawer = false;
-            notify("已将收束语料插入正文末！");
-            renderPractice(main);
+            document.getElementById("btn-go-corpus").textContent = "+ 快捷插入“综上所述”";
+            const host = document.getElementById("corpus-drawer-host");
+            if (host) host.innerHTML = "";
+            moveFocusSafely(document.getElementById("btn-go-corpus"));
           };
-        });
+          main.querySelectorAll(".corpus-drawer-item").forEach(it => {
+            it.onclick = () => {
+              state.userDraft = state.userDraft ? state.userDraft + "\n\n" + it.dataset.ctext : it.dataset.ctext;
+              const di = document.getElementById("draft-input");
+              if (di) { di.value = state.userDraft; document.getElementById("word-count").textContent = "当前 " + state.userDraft.length + " 字"; }
+              state.showCorpusDrawer = false;
+              const host = document.getElementById("corpus-drawer-host");
+              if (host) host.innerHTML = "";
+              document.getElementById("btn-go-corpus").textContent = "+ 快捷插入“综上所述”";
+              notify("已将收束语料插入正文末！");
+            };
+          });
+        };
+        bindDrawerItems();
+        document.getElementById("btn-go-corpus").onclick = () => {
+          state.showCorpusDrawer = !state.showCorpusDrawer;
+          const host = document.getElementById("corpus-drawer-host");
+          const btn = document.getElementById("btn-go-corpus");
+          if (!host) { renderPractice(main); return; }
+          if (btn) btn.textContent = state.showCorpusDrawer ? "收起语料抽屉" : "+ 快捷插入“综上所述”";
+          if (!state.showCorpusDrawer) {
+            host.innerHTML = "";
+            return;
+          }
+          const itemsHtml = state.corpusList.filter(c => c.subject === activeQ.subject || c.subject === "法理学").slice(0, 3).map(c => `
+            <div class="corpus-drawer-item" data-ctext="${esc(c.text)}">
+              <div style="font-weight:700;margin-bottom:2px;">[${c.subject} · ${esc(c.tag)}] ${esc(c.title)}</div>
+              <div style="color:var(--muted);line-height:1.5;">${esc(c.text)}</div>
+            </div>
+          `).join("");
+          host.innerHTML = `<div class="corpus-drawer" id="corpus-drawer-panel"><div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;color:#6b1222;"><span>✒️ 本科（${activeQ.subject}）高分“综上所述”收束语料（点击直接插入文末）</span><button class="btn-ghost" id="btn-close-drawer">关闭 ×</button></div>${itemsHtml}</div>`;
+          const panel = document.getElementById("corpus-drawer-panel");
+          if (panel && typeof panel.animate === "function") {
+            panel.animate(
+              prefersReducedMotion()
+                ? [{ opacity: 0 }, { opacity: 1 }]
+                : [{ opacity: 0, transform: "translateY(-8px) scaleY(0.94)", transformOrigin: "top right" }, { opacity: 1, transform: "translateY(0) scaleY(1)", transformOrigin: "top right" }],
+              { duration: getAnimDuration(380, false), easing: "cubic-bezier(.32, .72, 0, 1)" }
+            );
+          }
+          staggerReveal(host.querySelectorAll(".corpus-drawer-item"), getAnimDuration(260, false));
+          bindDrawerItems();
+        };
         const btnRef = document.getElementById("btn-toggle-ref");
         if (btnRef) btnRef.onclick = () => { state.showRefAnswer = !state.showRefAnswer; renderPractice(main); };
         document.getElementById("quick-frame-input").oninput = e => { state.quickFrameDraft = e.target.value; };
@@ -896,11 +1340,12 @@ body.dark-theme {
             renderPractice(main);
           };
         });
+        attachDeckGesture(filtered, activeQ);
         const btnNotNow = document.getElementById("btn-not-now");
         if (btnNotNow) btnNotNow.onclick = () => {
           const curIdx = filtered.findIndex(x => x.id === activeQ.id);
           const nextQ = filtered[(curIdx + 1) % Math.max(1, filtered.length)];
-          if (nextQ) selectQuestion(nextQ.id);
+          if (nextQ) animateDeckAdvance(nextQ.id, 1);
         };
         document.getElementById("btn-submit-ans").onclick = () => {
           if (!state.userDraft.trim()) { notify("请先输入你的作答内容（遵循“不抢答”训练原则）"); return; }
@@ -926,8 +1371,23 @@ body.dark-theme {
           }
           saveStore("hz801_review_v2", state.reviewQueue);
           state.showRefAnswer = true;
-      
-    render();
+          const lockEl = document.getElementById("lock-banner-box");
+          const lockRect = lockEl ? lockEl.getBoundingClientRect() : null;
+          render();
+          const diagEl = document.getElementById("diag-result-card");
+          if (diagEl && typeof diagEl.animate === "function") {
+            if (prefersReducedMotion()) {
+              diagEl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease" });
+            } else {
+              const dr = diagEl.getBoundingClientRect();
+              const dy = lockRect ? (lockRect.top - dr.top) : 16;
+              diagEl.animate([
+                { transform: `translateY(${Math.min(120, Math.max(-120, dy))}px) scale(0.95)`, opacity: 0 },
+                { transform: "translateY(0) scale(1)", opacity: 1 }
+              ], { duration: getAnimDuration(480, false), easing: "cubic-bezier(.32, .72, 0, 1)" });
+              staggerReveal(diagEl.querySelectorAll(".diag-cell, .dim-pill"), getAnimDuration(260, false));
+            }
+          }
         };
         const rwInp = document.getElementById("rewrite-input");
         if (rwInp) rwInp.oninput = e => { state.rewriteDraft = e.target.value; };
@@ -998,6 +1458,15 @@ body.dark-theme {
       };
       syncMockTimer();
       render();
+      const arena = document.getElementById("mock-arena-card");
+      if (arena && typeof arena.animate === "function") {
+        arena.animate(
+          prefersReducedMotion()
+            ? [{ opacity: 0.4 }, { opacity: 1 }]
+            : [{ opacity: 0.6, transform: "scale(0.97)" }, { opacity: 1, transform: "scale(1)" }],
+          { duration: getAnimDuration(460, false), easing: "cubic-bezier(.32, .72, 0, 1)" }
+        );
+      }
       notify("已智能组卷并开启倒计时，请先建框再作答！");
     }
 
@@ -1076,7 +1545,7 @@ body.dark-theme {
           </div>
 
           <!-- Full Mock Exam Arena -->
-          <div class="card">
+          <div class="card" id="mock-arena-card">
             <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;">
               <div>
                 <h2 style="margin:0;font-size:16px;">⏱️ 全真跨科模考组卷中心</h2>
@@ -1127,9 +1596,11 @@ body.dark-theme {
                 </div>
                 <div style="display:flex;align-items:center;gap:10px;">
                   <span id="mock-timer-disp" style="font-family:monospace;font-size:15px;font-weight:800;color:#8c1d30;">${formatTime(mk.remainSec)}</span>
-                  ${state.mockConfirming
-                    ? `<span style="font-size:12px;color:#8c1d30;font-weight:700;">确认交卷？</span><button class="btn btn-primary" id="btn-mock-confirm-yes">确定交卷</button><button class="btn-ghost" id="btn-mock-confirm-no">再检查</button>`
-                    : `<button class="btn btn-primary" id="btn-mock-submit">交卷并整卷诊断</button>`}
+                  <span id="mock-submit-slot" style="display:inline-flex;align-items:center;gap:8px;">
+                    ${state.mockConfirming
+                      ? `<span style="font-size:12px;color:var(--pd-ink);font-weight:700;">确认交卷？</span><button class="btn btn-primary" id="btn-mock-confirm-yes">确定交卷</button><button class="btn-ghost" id="btn-mock-confirm-no">再检查</button>`
+                      : `<button class="btn btn-primary" id="btn-mock-submit">交卷并整卷诊断</button>`}
+                  </span>
                 </div>
               </div>
               ${curQ ? `
@@ -1161,7 +1632,7 @@ body.dark-theme {
         };
       });
       main.querySelectorAll(".sprint-go").forEach(btn => {
-        btn.onclick = () => selectQuestion(btn.dataset.qid);
+        btn.onclick = () => animateDeckAdvance(btn.dataset.qid, 1);
       });
       document.getElementById("btn-start-mini").onclick = () => startMockExam("mini");
       document.getElementById("btn-start-full").onclick = () => startMockExam("full");
@@ -1173,7 +1644,17 @@ body.dark-theme {
       const mi = document.getElementById("mock-ans-inp");
       if (mi && curQ) mi.oninput = e => { state.mockExam.answers[curQ.id] = e.target.value; };
       const ms = document.getElementById("btn-mock-submit");
-      if (ms) ms.onclick = () => { state.mockConfirming = true; renderMockAndSprint(main); };
+      if (ms) ms.onclick = () => {
+        state.mockConfirming = true;
+        renderMockAndSprint(main);
+        const slot = document.getElementById("mock-submit-slot");
+        if (slot && typeof slot.animate === "function" && !prefersReducedMotion()) {
+          slot.animate([
+            { transform: "scaleX(0.75)", opacity: 0.5, transformOrigin: "right center" },
+            { transform: "scaleX(1)", opacity: 1, transformOrigin: "right center" }
+          ], { duration: getAnimDuration(300, false), easing: "cubic-bezier(.32, .72, 0, 1)" });
+        }
+      };
       const mcy = document.getElementById("btn-mock-confirm-yes");
       if (mcy) mcy.onclick = () => { state.mockConfirming = false; submitMockExam(); };
       const mcn = document.getElementById("btn-mock-confirm-no");
@@ -1224,11 +1705,9 @@ body.dark-theme {
       });
       main.querySelectorAll(".kp-go").forEach(btn => {
         btn.onclick = () => {
-          state.selectedKpFilter = btn.dataset.kpid;
-          state.subjectFilter = btn.dataset.subj;
           const kp = state.kps.find(x => x.id === btn.dataset.kpid);
-          if (kp && kp.linkedQuestionIds && kp.linkedQuestionIds[0]) selectQuestion(kp.linkedQuestionIds[0]);
-          else { state.activeTab = "practice"; render(); }
+          const qid = kp && kp.linkedQuestionIds && kp.linkedQuestionIds[0];
+          crossPageJumpToQuestion(qid, btn.dataset.subj, btn.dataset.kpid, btn.closest(".card"));
         };
       });
     }
@@ -1325,7 +1804,7 @@ body.dark-theme {
               <div class="chips" id="fw-chips" style="margin-bottom:14px;">
                 ${Object.keys(state.frameworks).map(s => `<button class="chip ${state.fwSubject === s ? "active" : ""}" data-subj="${s}">${s}</button>`).join("")}
               </div>
-              <div style="background:#fcfbf9;border:1px solid #e7e2da;border-radius:12px;padding:16px;overflow-x:auto;">
+              <div id="mm-tree-container" style="background:#fcfbf9;border:1px solid #e7e2da;border-radius:12px;padding:16px;overflow-x:auto;">
                 ${renderTreeHtml(mm, state.fwSubject, 1)}
               </div>
               <div style="margin-top:10px;display:flex;justify-content:flex-end;gap:8px;">
@@ -1400,24 +1879,32 @@ body.dark-theme {
         c.onclick = () => { state.fwSubject = c.dataset.subj; state.fwDrillResult = null; renderFrameworks(main); };
       });
       main.querySelectorAll(".mm-depth-btn").forEach(b => {
-        b.onclick = () => { state.mmDepth = Number(b.dataset.d); renderFrameworks(main); };
+        b.onclick = () => {
+          const tc = document.getElementById("mm-tree-container");
+          const play = flipElements(tc, ".mm-pill", "data-mmpath", getAnimDuration(360, false), "cubic-bezier(.32, .72, 0, 1)");
+          state.mmDepth = Number(b.dataset.d);
+          renderFrameworks(main);
+          play();
+        };
       });
       main.querySelectorAll(".mm-go-btn").forEach(b => {
         b.onclick = (e) => {
           e.stopPropagation();
           const subj = b.dataset.mmsubj;
           const kw = b.dataset.mmkw.replace(/[\[\]（）()]/g, "");
-          state.subjectFilter = subj;
           const matchQ = state.questions.find(q => q.subject === subj && (q.title + q.stem).includes(kw))
             || state.questions.find(q => q.subject === subj);
-          if (matchQ) selectQuestion(matchQ.id);
+          crossPageJumpToQuestion(matchQ && matchQ.id, subj, null, b.closest(".mm-pill"));
         };
       });
             main.querySelectorAll(".mm-pill").forEach(p => {
         p.onclick = () => {
+          const tc = document.getElementById("mm-tree-container");
+          const play = flipElements(tc, ".mm-pill", "data-mmpath", getAnimDuration(360, false), "cubic-bezier(.32, .72, 0, 1)");
           const path = p.dataset.mmpath;
           state.mmCollapsed[path] = !state.mmCollapsed[path];
           renderFrameworks(main);
+          play();
         };
       });
       main.querySelectorAll(".guide-step").forEach(g => {
@@ -1594,11 +2081,9 @@ body.dark-theme {
       };
       main.querySelectorAll(".news-go-kp").forEach(btn => {
         btn.onclick = () => {
-          state.selectedKpFilter = btn.dataset.kpid || null;
-          state.subjectFilter = btn.dataset.subj;
           const kp = state.kps.find(x => x.id === btn.dataset.kpid);
-          if (kp && kp.linkedQuestionIds && kp.linkedQuestionIds[0]) selectQuestion(kp.linkedQuestionIds[0]);
-          else { state.activeTab = "practice"; render(); }
+          const qid = kp && kp.linkedQuestionIds && kp.linkedQuestionIds[0];
+          crossPageJumpToQuestion(qid, btn.dataset.subj, btn.dataset.kpid, btn.parentElement && btn.parentElement.parentElement);
         };
       });
     }
